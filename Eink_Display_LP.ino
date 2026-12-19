@@ -1,61 +1,76 @@
-
 #include <WiFi.h>
 #include <PubSubClient.h>
-// #include <WiFiClient.h>
-//#include <WebServer.h>
-//#include <ESPmDNS.h>
-//#include <Update.h>
 
 #include <GxEPD2_BW.h>
-#include <GxEPD2_3C.h>
-#include <GxEPD2_7C.h>
+// #include <GxEPD2_3C.h>
+// #include <GxEPD2_7C.h>
 #include <Fonts/FreeMonoBold9pt7b.h>
-#include <Fonts/FreeMonoBold12pt7b.h>
-#include <Fonts/FreeMonoBold18pt7b.h>
+// #include <Fonts/FreeMonoBold12pt7b.h>
+// #include <Fonts/FreeMonoBold18pt7b.h>
 #include <Fonts/FreeMonoBold24pt7b.h>
 
 #define eink_display_xiao TRUE
-
 #include <inserts.h>
-// inserts.h contains:
-// #if defined(solarfountain)
-// char MQTTuser[] = "Your_MQTT_Username";
-// char MQTTpassw[] = "Your_MQTT_Password"
-// char ssid[] = "Your_WIFI_SSID";          
-// char pass[] = "Your_Wifi_Password";     
-// char OTAuser[] ="Your_OTA_Username";
-// char OTApass[] = "Your_OTA_Password";  
-// #endif
+
+#define temperature_display_wozi
+// #define temperature_display_bad_oben
+#define TIME_TO_SLEEP  120                         //Time ESP32 will go t
+
 
 #include "variablen.h"
 #include "wifi_mqtt.h"
 
+WiFiClient espClient;
+PubSubClient client(server1, 1885, callback, espClient);
+
 // select the display class and display driver class in the following file (new style):
-#include "GxEPD2_display_selection_new_style.h"
+// #include "GxEPD2_display_selection_new_style.h"
 
 // or select the display constructor line in one of the following files (old style):
 #include "GxEPD2_display_selection.h"
-#include "GxEPD2_display_selection_added.h"
-
-
-
-
+// #include "GxEPD2_display_selection_added.h"
 
 void setup() 
 {  
 pinMode(4, INPUT);
 battery();
-// Serial.begin(115200);
-wifirec_setup();
-//io_setup();
+timer1(30000,1);
 
-
+//  Connect WIFI
+WiFi.begin(ssid, password);
+while (WiFi.status() != WL_CONNECTED) 
+   {
+   timer1(0,0);
+   if (timer1_state == 0)
+      {
+      startDeepSleep();
+      }
+   }
 
 //Start MQTT
 client.setServer(server1, 1885); // Adresse des MQTT-Brokers
 client.setCallback(callback);   // Handler für eingehende Nachrichten
-reconnect();
-client.publish(MQTTstatus, "wach");  
+timer1(15000,1);
+while (!client.connected()) 
+   {
+   client.connect(MQTTclient, MQTTuser, MQTTpassw);
+   if (client.connect(MQTTclient)) 
+      {
+      client.publish(MQTTstatus, "wach");
+      delay(100);
+      client.subscribe(MQTTsub1);
+      client.subscribe(MQTTsub2);
+      client.subscribe(MQTTsub3);
+      client.subscribe(MQTTsub4);
+      client.subscribe(MQTTsub5);
+      client.subscribe(MQTTsub6);
+      } 
+   timer1(0,0);
+   if (timer1_state == 0)
+      {
+      startDeepSleep();
+      }
+   }
 
 display.init(115200, true, 2, false); // USE THIS for Waveshare boards with "clever" reset circuit, 2ms reset pulse
 Last_Timestamp_1 = millis();
@@ -63,77 +78,47 @@ Last_Timestamp_1 = millis();
 
 void loop() 
 {
-
-wifirec();
-reconnect();
 client.loop();
-// server.handleClient();  
-   // if (refresh == 4)
-   //    {
-   //    battery2();
-   //    dtostrf(batteryvoltage, 2, 2, stringBuffer1);
-   //    client.publish("batteryvoltage99", stringBuffer1);
-   //    dtostrf(batteryvoltage2, 2, 2, stringBuffer1);
-   //    client.publish("batteryvoltage98", stringBuffer1);
-   //    Serial.println(analogRead(36));
-   //    Serial.println(batteryvoltage);
-   //    helloWorld();
-   //    display.hibernate();
-   //    refresh=0;
-   //    startDeepSleep();
-   //    }
-// 20000ms Loop
-if (refresh == 6)
-   {
-      battery2();
-      dtostrf(batteryvoltage, 2, 2, stringBuffer1);
-      // client.publish("batteryvoltage3", stringBuffer1);
-      client.publish("batteryvoltage5", stringBuffer1);
-      dtostrf(batteryvoltage2, 2, 2, stringBuffer1);
-      // client.publish("batteryvoltage4", stringBuffer1);
-      client.publish("batteryvoltage6", stringBuffer1);
-      // Serial.println(analogRead(36));
-      // Serial.println(batteryvoltage);
-      helloWorld();
-      display.hibernate();
-      refresh=0;
-      startDeepSleep();
-      Last_Timestamp_1 = millis();
-
-   // refresh=0;
-   // startDeepSleep();
-   // Last_Timestamp_1 = millis();
-   }
-
-if ( ( millis() - Last_Timestamp_1) > LOOP_20000ms)
-   {
-   refresh=0;
-   startDeepSleep();
-   Last_Timestamp_1 = millis();
-   }
-
+if ((tmpdraus_flag==1) &&
+    (tmpwozi_flag==1) &&
+    (humdraus_flag==1) &&
+    (humwozi_flag==1) &&
+    (tmpbado_flag==1) &&
+    (humbado_flag==1) )
+{
+battery2();
+dtostrf(batteryvoltage_unload, 2, 2, stringBuffer1);
+client.publish(battery_unload_mqqt_name, stringBuffer1);
+dtostrf(batteryvoltage_load, 2, 2, stringBuffer1);
+client.publish(battery_load_mqqt_name, stringBuffer1);
+update_display();
+display.hibernate();
+startDeepSleep();
+}
 
 
 
 }
-
 void battery()
 {
-batteryvoltage=0;
+batteryvoltage_unload=0;
 for (int i=0;i<10;i++) 
    {
-   batteryvoltage = batteryvoltage + (analogRead(4));
+   batteryvoltage_unload = batteryvoltage_unload + (analogRead(4));
    }
-   batteryvoltage= batteryvoltage / 10;
-
+   batteryvoltage_unload= batteryvoltage_unload / 10;
+   batteryvoltage_unload = batteryvoltage_unload*1076/1000;
 }
 void battery2()
 {
-batteryvoltage2=0;
+batteryvoltage_load=0;
 for (int i=0;i<10;i++) 
    {
-   batteryvoltage2 = batteryvoltage2 + (analogRead(4));
+   batteryvoltage_load = batteryvoltage_load + (analogRead(4));
    }
-   batteryvoltage2= batteryvoltage2 / 10;
-
+   batteryvoltage_load = batteryvoltage_load / 10;
+   batteryvoltage_load = batteryvoltage_load*1076/1000;
 }
+
+
+
